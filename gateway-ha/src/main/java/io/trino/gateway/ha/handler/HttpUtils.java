@@ -24,7 +24,9 @@ public class HttpUtils
     public static final String UI_API_QUEUED_LIST_PATH = "/ui/api/query?state=QUEUED";
     public static final String TRINO_UI_PATH = "/ui";
     public static final String OAUTH_PATH = "/oauth2";
-    public static final String USER_HEADER = "X-Trino-User";
+    public static final String TRINO_USER_HEADER = "X-Trino-User";
+    public static final String PRESTO_USER_HEADER = "X-Presto-User";
+    public static final String USER_HEADER = TRINO_USER_HEADER;
     public static final String TRINO_REQUEST_USER = "trinoRequestUser";
     public static final String TRINO_QUERY_PROPERTIES = "trinoQueryProperties";
 

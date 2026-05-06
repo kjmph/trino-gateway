@@ -42,6 +42,8 @@ import static io.airlift.http.client.HttpUriBuilder.uriBuilderFrom;
 import static io.airlift.http.client.Request.Builder.prepareGet;
 import static io.airlift.http.client.ResponseHandlerUtils.propagate;
 import static io.trino.gateway.ha.clustermonitor.MonitorUtils.shouldRetry;
+import static io.trino.gateway.ha.handler.HttpUtils.PRESTO_USER_HEADER;
+import static io.trino.gateway.ha.handler.HttpUtils.USER_HEADER;
 import static java.lang.String.format;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
@@ -73,7 +75,7 @@ public class ClusterStatsMetricsMonitor
                     new BasicCredentials(backendStateConfiguration.getUsername(), backendStateConfiguration.getPassword()).getBasicAuthHeader());
         }
         else {
-            identityHeader = new Header("X-Trino-User", backendStateConfiguration.getUsername());
+            identityHeader = new Header(USER_HEADER, backendStateConfiguration.getUsername());
         }
         metricsEndpoint = monitorConfiguration.getMetricsEndpoint();
         runningQueriesMetricName = monitorConfiguration.getRunningQueriesMetricName();
@@ -144,6 +146,9 @@ public class ClusterStatsMetricsMonitor
                 .setUri(uri.build())
                 .addHeader(HeaderName.of(identityHeader.name), identityHeader.value)
                 .addHeader(CONTENT_TYPE, "application/openmetrics-text; version=1.0.0; charset=utf-8");
+        if (USER_HEADER.equals(identityHeader.name)) {
+            requestBuilder.addHeader(HeaderName.of(PRESTO_USER_HEADER), identityHeader.value);
+        }
         if (xForwardedProtoHeader) {
             requestBuilder.addHeader(X_FORWARDED_PROTO, "https");
         }

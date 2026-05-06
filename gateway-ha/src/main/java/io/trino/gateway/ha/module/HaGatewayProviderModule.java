@@ -37,9 +37,14 @@ import io.trino.gateway.ha.config.ClusterStatsConfiguration;
 import io.trino.gateway.ha.config.DataStoreConfiguration;
 import io.trino.gateway.ha.config.GatewayCookieConfigurationPropertiesProvider;
 import io.trino.gateway.ha.config.HaGatewayConfiguration;
+import io.trino.gateway.ha.config.LearningConfiguration;
 import io.trino.gateway.ha.config.OAuth2GatewayCookieConfigurationPropertiesProvider;
 import io.trino.gateway.ha.config.RoutingRulesConfiguration;
 import io.trino.gateway.ha.config.RulesExternalConfiguration;
+import io.trino.gateway.ha.learning.GpuShadowQueryRunner;
+import io.trino.gateway.ha.learning.LearningQueryRecorder;
+import io.trino.gateway.ha.learning.NoopLearningQueryRecorder;
+import io.trino.gateway.ha.learning.SqliteLearningQueryRecorder;
 import io.trino.gateway.ha.persistence.JdbcConnectionManager;
 import io.trino.gateway.ha.persistence.RecordAndAnnotatedConstructorMapper;
 import io.trino.gateway.ha.router.BackendStateManager;
@@ -87,6 +92,7 @@ public class HaGatewayProviderModule
         binder().bind(JdbcConnectionManager.class).in(Scopes.SINGLETON);
         binder().bind(AuthorizationManager.class).in(Scopes.SINGLETON);
         binder().bind(PathFilter.class).in(Scopes.SINGLETON);
+        binder().bind(GpuShadowQueryRunner.class).in(Scopes.SINGLETON);
 
         Multibinder<TrinoClusterStatsObserver> observers = newSetBinder(binder(), TrinoClusterStatsObserver.class);
         observers.addBinding().to(HealthCheckObserver.class).in(Scopes.SINGLETON);
@@ -132,6 +138,17 @@ public class HaGatewayProviderModule
 
     @Provides
     @Singleton
+    public static LearningQueryRecorder getLearningQueryRecorder(HaGatewayConfiguration configuration)
+    {
+        LearningConfiguration learningConfiguration = configuration.getLearning();
+        if (learningConfiguration != null && learningConfiguration.isEnabled()) {
+            return new SqliteLearningQueryRecorder(learningConfiguration);
+        }
+        return new NoopLearningQueryRecorder();
+    }
+
+    @Provides
+    @Singleton
     public static LbOAuthManager getAuthenticationManager(HaGatewayConfiguration config)
     {
         AuthenticationConfiguration authenticationConfiguration = config.getAuthentication();
@@ -168,6 +185,7 @@ public class HaGatewayProviderModule
                         RulesExternalConfiguration rulesExternalConfiguration = routingRulesConfig.getRulesExternalConfiguration();
                         yield RoutingGroupSelector.byRoutingExternal(httpClient, rulesExternalConfiguration, configuration.getRequestAnalyzerConfig());
                     }
+                    case HEURISTIC -> new io.trino.gateway.ha.router.HeuristicRoutingGroupSelector();
                 };
             }
             catch (Exception e) {

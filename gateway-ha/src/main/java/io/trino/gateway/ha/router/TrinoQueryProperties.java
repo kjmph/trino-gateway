@@ -84,6 +84,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static com.google.common.io.BaseEncoding.base64Url;
 import static io.airlift.json.JsonCodec.jsonCodec;
 import static java.lang.Math.toIntExact;
@@ -93,6 +94,7 @@ import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 
 public class TrinoQueryProperties
+        implements QueryProperties
 {
     public static final String TRINO_CATALOG_HEADER_NAME = "X-Trino-Catalog";
     public static final String TRINO_SCHEMA_HEADER_NAME = "X-Trino-Schema";
@@ -514,24 +516,28 @@ public class TrinoQueryProperties
         };
     }
 
+    @Override
     @JsonProperty
     public String getBody()
     {
         return body;
     }
 
+    @Override
     @JsonProperty
     public String getQueryType()
     {
         return queryType;
     }
 
+    @Override
     @JsonProperty
     public String getResourceGroupQueryType()
     {
         return resourceGroupQueryType;
     }
 
+    @Override
     @JsonProperty
     public Optional<String> getDefaultSchema()
     {
@@ -589,6 +595,7 @@ public class TrinoQueryProperties
         return QualifiedName.of(parts);
     }
 
+    @Override
     public boolean tablesContains(String testName)
     {
         try {
@@ -599,52 +606,67 @@ public class TrinoQueryProperties
         }
     }
 
+    @Override
     @JsonProperty
     public Optional<String> getDefaultCatalog()
     {
         return defaultCatalog;
     }
 
+    @Override
     @JsonProperty
     public Set<String> getCatalogs()
     {
         return catalogs;
     }
 
+    @Override
     @JsonProperty
     public Set<String> getSchemas()
     {
         return schemas;
     }
 
+    @Override
     @JsonProperty
     public Set<String> getCatalogSchemas()
     {
         return catalogSchemas;
     }
 
+    @Override
     @JsonProperty("isNewQuerySubmission")
     public boolean isNewQuerySubmission()
     {
         return isNewQuerySubmission;
     }
 
+    @Override
     @JsonProperty("isQueryParsingSuccessful")
     public boolean isQueryParsingSuccessful()
     {
         return errorMessage.isEmpty();
     }
 
+    @Override
     @JsonProperty
     public Optional<String> getErrorMessage()
     {
         return errorMessage;
     }
 
+    @Override
     @JsonIgnore
     public Optional<String> getQueryId()
     {
         return queryId;
+    }
+
+    @Override
+    @JsonProperty("tableNames")
+    public Set<String> getTableNames()
+    {
+        return tables.stream().map(io.trino.sql.tree.QualifiedName::toString).collect(toImmutableSet());
     }
 
     public static class AlternateStatementRequestBodyFormat
@@ -683,15 +705,6 @@ public class TrinoQueryProperties
         public void setPreparedStatements(Map<String, String> preparedStatements)
         {
             this.preparedStatements = preparedStatements;
-        }
-    }
-
-    public static class RequestParsingException
-            extends Exception
-    {
-        public RequestParsingException(String message)
-        {
-            super(message);
         }
     }
 

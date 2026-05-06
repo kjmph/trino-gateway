@@ -17,7 +17,7 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.io.CharStreams;
 import io.airlift.http.client.HeaderName;
 import io.airlift.log.Logger;
-import io.trino.gateway.ha.router.TrinoQueryProperties;
+import io.trino.gateway.ha.router.QueryProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.HttpMethod;
 
@@ -40,6 +40,7 @@ import static java.util.Locale.ENGLISH;
 public final class ProxyUtils
 {
     public static final HeaderName SOURCE_HEADER = HeaderName.of("X-Trino-Source");
+    public static final HeaderName PRESTO_SOURCE_HEADER = HeaderName.of("X-Presto-Source");
     public static final String AUTHORIZATION = "Authorization";
 
     private static final Logger log = Logger.get(ProxyUtils.class);
@@ -80,8 +81,8 @@ public final class ProxyUtils
             throw new RuntimeException("Error reading request body", e);
         }
         if (!isNullOrEmpty(queryText) && queryText.toLowerCase(ENGLISH).contains("kill_query")) {
-            TrinoQueryProperties trinoQueryProperties = (TrinoQueryProperties) request.getAttribute(TRINO_QUERY_PROPERTIES);
-            return trinoQueryProperties.getQueryId();
+            QueryProperties queryProperties = (QueryProperties) request.getAttribute(TRINO_QUERY_PROPERTIES);
+            return queryProperties.getQueryId();
         }
         return Optional.empty();
     }

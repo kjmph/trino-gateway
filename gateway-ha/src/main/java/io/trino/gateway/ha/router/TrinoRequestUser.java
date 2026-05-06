@@ -50,6 +50,7 @@ import static java.util.Objects.requireNonNull;
 public class TrinoRequestUser
 {
     public static final String TRINO_USER_HEADER_NAME = "X-Trino-User";
+    public static final String PRESTO_USER_HEADER_NAME = "X-Presto-User";
     public static final String TRINO_UI_TOKEN_NAME = "Trino-UI-Token";
     public static final String TRINO_SECURE_UI_TOKEN_NAME = "__Secure-Trino-ID-Token";
 
@@ -133,6 +134,9 @@ public class TrinoRequestUser
     {
         String header;
         header = requestContext.getHeaderString(TRINO_USER_HEADER_NAME);
+        if (header == null) {
+            header = requestContext.getHeaderString(PRESTO_USER_HEADER_NAME);
+        }
         if (header != null) {
             return Optional.of(header);
         }

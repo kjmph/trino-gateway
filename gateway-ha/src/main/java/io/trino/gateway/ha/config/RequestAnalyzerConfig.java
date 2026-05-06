@@ -23,6 +23,7 @@ public class RequestAnalyzerConfig
     private String tokenUserField = "email";
     private String oauthTokenInfoUrl;
     private boolean isAnalyzeRequest;
+    private String sqlDialect = "trino";
 
     public RequestAnalyzerConfig() {}
 
@@ -75,5 +76,15 @@ public class RequestAnalyzerConfig
     public void setAnalyzeRequest(boolean analyzeRequest)
     {
         isAnalyzeRequest = analyzeRequest;
+    }
+
+    public String getSqlDialect()
+    {
+        return sqlDialect;
+    }
+
+    public void setSqlDialect(String sqlDialect)
+    {
+        this.sqlDialect = sqlDialect;
     }
 }

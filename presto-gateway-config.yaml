@@ -1,0 +1,37 @@
+serverConfig:
+  node.environment: test
+  http-server.http.port: 8080
+
+routingRules:
+  rulesEngineEnabled: true
+  rulesType: HEURISTIC
+
+dataStore:
+  jdbcUrl: jdbc:postgresql://localhost:5432/presto_gateway
+  user: gateway
+  password: gateway
+  driver: org.postgresql.Driver
+  queryHistoryHoursRetention: 24
+
+clusterStatsConfiguration:
+  monitorType: INFO_API
+
+requestAnalyzerConfig:
+  analyzeRequest: true
+  sqlDialect: presto
+
+learning:
+  enabled: true
+  sqlitePath: var/learning/query_learning.sqlite
+  policyVersion: heuristic-v0
+  acceleratorRelease: unknown
+  shadowEnabled: false
+  shadowRoutingGroup: gpu
+  shadowSampleRate: 0.0
+  shadowMaxInFlight: 1
+  shadowMaxRuntimeSeconds: 60
+  shadowSelectOnly: true
+  shadowOnlyWhenPrimaryRoutingGroupDiffers: true
+
+monitor:
+  taskDelay: 10s

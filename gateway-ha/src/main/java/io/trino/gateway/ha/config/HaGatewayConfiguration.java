@@ -45,6 +45,7 @@ public class HaGatewayConfiguration
     private RequestAnalyzerConfig requestAnalyzerConfig = new RequestAnalyzerConfig();
     private UIConfiguration uiConfiguration = new UIConfiguration();
     private DatabaseCacheConfiguration databaseCache = new DatabaseCacheConfiguration();
+    private LearningConfiguration learning = new LearningConfiguration();
 
     // List of Modules with FQCN (Fully Qualified Class Name)
     private List<String> modules;
@@ -275,6 +276,16 @@ public class HaGatewayConfiguration
     public void setDatabaseCache(DatabaseCacheConfiguration databaseCache)
     {
         this.databaseCache = databaseCache;
+    }
+
+    public LearningConfiguration getLearning()
+    {
+        return learning;
+    }
+
+    public void setLearning(LearningConfiguration learning)
+    {
+        this.learning = learning == null ? new LearningConfiguration() : learning;
     }
 
     private void validateStatementPath(String statementPath, List<String> statementPaths)

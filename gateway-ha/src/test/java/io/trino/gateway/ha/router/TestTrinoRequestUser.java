@@ -27,6 +27,7 @@ import java.util.Date;
 import java.util.Optional;
 
 import static com.auth0.jwt.algorithms.Algorithm.HMAC256;
+import static io.trino.gateway.ha.handler.HttpUtils.PRESTO_USER_HEADER;
 import static io.trino.gateway.ha.handler.HttpUtils.TRINO_REQUEST_USER;
 import static io.trino.gateway.ha.handler.HttpUtils.USER_HEADER;
 import static jakarta.ws.rs.core.HttpHeaders.AUTHORIZATION;
@@ -55,6 +56,21 @@ final class TestTrinoRequestUser
 
         assertThat(deserializedTrinoRequestUser.getUser()).isEqualTo(trinoRequestUser.getUser());
         assertThat(deserializedTrinoRequestUser.getUserInfo()).isEqualTo(trinoRequestUser.getUserInfo());
+    }
+
+    @Test
+    void testUserFromPrestoHeader()
+    {
+        String username = "presto_user";
+
+        HttpServletRequest mockRequest = new QueryRequestMock()
+                .httpHeader(USER_HEADER, null)
+                .httpHeader(PRESTO_USER_HEADER, username)
+                .getHttpServletRequest();
+
+        TrinoRequestUser trinoRequestUser = (TrinoRequestUser) mockRequest.getAttribute(TRINO_REQUEST_USER);
+
+        assertThat(trinoRequestUser.getUser()).hasValue(username);
     }
 
     @Test

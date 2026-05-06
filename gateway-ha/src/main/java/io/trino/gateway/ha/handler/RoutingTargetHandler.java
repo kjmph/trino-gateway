@@ -36,6 +36,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Strings.isNullOrEmpty;
+import static io.trino.gateway.ha.handler.HttpUtils.PRESTO_USER_HEADER;
 import static io.trino.gateway.ha.handler.HttpUtils.USER_HEADER;
 import static io.trino.gateway.ha.handler.ProxyUtils.buildUriWithNewCluster;
 import static io.trino.gateway.ha.handler.ProxyUtils.extractQueryIdIfPresent;
@@ -90,6 +91,9 @@ public class RoutingTargetHandler
     {
         RoutingSelectorResponse routingDestination = routingGroupSelector.findRoutingDestination(request);
         String user = request.getHeader(USER_HEADER);
+        if (isNullOrEmpty(user)) {
+            user = request.getHeader(PRESTO_USER_HEADER);
+        }
 
         // This falls back on default routing group backend if there is no cluster found for the routing group.
         String routingGroup = !isNullOrEmpty(routingDestination.routingGroup())

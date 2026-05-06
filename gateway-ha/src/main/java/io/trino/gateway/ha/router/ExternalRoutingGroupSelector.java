@@ -137,15 +137,15 @@ public class ExternalRoutingGroupSelector
             log.error(e, "Error occurred while retrieving routing group "
                     + "from external routing rules processing at " + uri);
         }
-        return new RoutingSelectorResponse(servletRequest.getHeader(ROUTING_GROUP_HEADER));
+        return new RoutingSelectorResponse(RoutingGroupSelector.getRoutingGroupHeader(servletRequest));
     }
 
     private RoutingGroupExternalBody createRequestBody(HttpServletRequest request)
     {
-        TrinoQueryProperties trinoQueryProperties = null;
+        QueryProperties trinoQueryProperties = null;
         TrinoRequestUser trinoRequestUser = null;
         if (requestAnalyzerConfig.isAnalyzeRequest()) {
-            trinoQueryProperties = (TrinoQueryProperties) request.getAttribute(TRINO_QUERY_PROPERTIES);
+            trinoQueryProperties = (QueryProperties) request.getAttribute(TRINO_QUERY_PROPERTIES);
             trinoRequestUser = (TrinoRequestUser) request.getAttribute(TRINO_REQUEST_USER);
         }
 

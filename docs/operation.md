@@ -56,6 +56,50 @@ monitor:
   taskDelay: 1m
 ```
 
+## Query learning and GPU shadow routing
+
+The gateway can record every incoming statement submission to a local SQLite
+database for offline analysis and future learned routing. This is intended for
+rapid iteration before a trained router is trusted with production decisions.
+
+In this model, `gpu-defer` means CPU-primary execution with optional GPU shadow
+execution. The client-visible query is routed normally, usually to CPU when the
+router is uncertain. If shadowing is enabled and the query passes the safety
+gates, the gateway also submits the same SQL directly to the configured GPU
+routing group in the background, polls it until completion or timeout, and stores
+the outcome. Shadow results are never returned to the client.
+
+```yaml
+learning:
+  enabled: true
+  sqlitePath: /var/lib/trino-gateway/query_learning.sqlite
+  policyVersion: heuristic-v0
+  acceleratorRelease: unknown
+  shadowEnabled: false
+  shadowRoutingGroup: gpu
+  shadowSampleRate: 0.0
+  shadowMaxInFlight: 1
+  shadowMaxRuntimeSeconds: 60
+  shadowSelectOnly: true
+  shadowOnlyWhenPrimaryRoutingGroupDiffers: true
+```
+
+The SQLite store contains three tables:
+
+* `learning_queries` - one row per submitted statement, including SQL text,
+  normalized fingerprint, parsed query metadata, session headers, routing group,
+  backend URL, primary query ID, status, and submit latency.
+* `learning_shadow_runs` - one row per attempted or skipped shadow run,
+  including target GPU backend, skip reason, release signature, shadow query ID,
+  final state, runtime, error, and truncated response body.
+* `learning_backend_releases` - observed accelerator backend versions from
+  `/v1/info`, with first/last seen timestamps and observation counts.
+
+For Phase 3, treat the release signature as part of the learning key. When a GPU
+backend release changes, keep old outcomes for analysis but rebuild confidence
+for that new release from shadow observations before sending broad foreground
+traffic to it.
+
 ## Monitoring <a name="monitoring"></a>
 
 Trino Gateway provides a metrics endpoint that uses the OpenMetrics format at 

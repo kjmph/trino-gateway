@@ -43,6 +43,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static io.trino.gateway.ha.handler.HttpUtils.TRINO_QUERY_PROPERTIES;
+import static io.trino.gateway.ha.router.RoutingGroupSelector.PRESTO_ROUTING_GROUP_HEADER;
 import static io.trino.gateway.ha.router.RoutingGroupSelector.ROUTING_GROUP_HEADER;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.concurrent.TimeUnit.HOURS;
@@ -91,8 +92,16 @@ final class TestRoutingGroupSelector
 
         assertThat(routingGroup).isEqualTo("batch_backend");
 
+        // Presto routing headers are accepted as a compatibility fallback.
+        when(mockRequest.getHeader(ROUTING_GROUP_HEADER)).thenReturn(null);
+        when(mockRequest.getHeader(PRESTO_ROUTING_GROUP_HEADER)).thenReturn("presto_backend");
+        routingGroup = routingGroupSelector.findRoutingDestination(mockRequest).routingGroup();
+
+        assertThat(routingGroup).isEqualTo("presto_backend");
+
         // If the header is not present just return null.
         when(mockRequest.getHeader(ROUTING_GROUP_HEADER)).thenReturn(null);
+        when(mockRequest.getHeader(PRESTO_ROUTING_GROUP_HEADER)).thenReturn(null);
         routingGroupSelector = RoutingGroupSelector.byRoutingGroupHeader();
         routingGroup = routingGroupSelector.findRoutingDestination(mockRequest).routingGroup();
 

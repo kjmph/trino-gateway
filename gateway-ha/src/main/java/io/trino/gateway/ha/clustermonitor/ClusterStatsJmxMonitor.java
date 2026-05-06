@@ -35,6 +35,8 @@ import static io.airlift.http.client.HttpUriBuilder.uriBuilderFrom;
 import static io.airlift.http.client.JsonResponseHandler.createJsonResponseHandler;
 import static io.airlift.http.client.Request.Builder.prepareGet;
 import static io.airlift.json.JsonCodec.jsonCodec;
+import static io.trino.gateway.ha.handler.HttpUtils.PRESTO_USER_HEADER;
+import static io.trino.gateway.ha.handler.HttpUtils.USER_HEADER;
 import static java.util.Objects.requireNonNull;
 
 public class ClusterStatsJmxMonitor
@@ -134,7 +136,8 @@ public class ClusterStatsJmxMonitor
                         .appendPath(JMX_PATH)
                         .appendPath(mbeanName)
                         .build())
-                .addHeader(HeaderName.of("X-Trino-User"), username);
+                .addHeader(HeaderName.of(USER_HEADER), username)
+                .addHeader(HeaderName.of(PRESTO_USER_HEADER), username);
         if (xForwardedProtoHeader) {
             requestBuilder.addHeader(X_FORWARDED_PROTO, "https");
         }

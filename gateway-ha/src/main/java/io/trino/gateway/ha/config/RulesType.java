@@ -37,4 +37,10 @@ public enum RulesType
      * The service URL can implement dynamic rule changes.
      */
     EXTERNAL,
+
+    /**
+     * Heuristic routing based on parsed query properties.
+     * Routes to GPU or CPU backends based on query characteristics.
+     */
+    HEURISTIC,
 }

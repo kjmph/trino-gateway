@@ -13,7 +13,7 @@
  */
 package io.trino.gateway.ha.router.schema;
 
-import io.trino.gateway.ha.router.TrinoQueryProperties;
+import io.trino.gateway.ha.router.QueryProperties;
 import io.trino.gateway.ha.router.TrinoRequestUser;
 import jakarta.servlet.http.HttpSession;
 
@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 
 public record RoutingGroupExternalBody(
-        Optional<TrinoQueryProperties> trinoQueryProperties,
+        Optional<QueryProperties> trinoQueryProperties,
         Optional<TrinoRequestUser> trinoRequestUser,
         String contentType,
         String remoteUser,

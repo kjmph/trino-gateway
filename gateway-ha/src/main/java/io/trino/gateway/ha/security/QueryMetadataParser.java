@@ -18,6 +18,8 @@ import io.airlift.log.Logger;
 import io.trino.gateway.ha.config.HaGatewayConfiguration;
 import io.trino.gateway.ha.config.RequestAnalyzerConfig;
 import io.trino.gateway.ha.router.PathFilter;
+import io.trino.gateway.ha.router.PrestoQueryProperties;
+import io.trino.gateway.ha.router.QueryProperties;
 import io.trino.gateway.ha.router.TrinoQueryProperties;
 import io.trino.gateway.ha.security.util.GatewayFilterPriorities;
 import jakarta.annotation.Priority;
@@ -45,6 +47,7 @@ public class QueryMetadataParser
     private final boolean isAnalyzeRequest;
     private final boolean isClientsUseV2Format;
     private final int maxBodySize;
+    private final String sqlDialect;
     private final PathFilter pathFilter;
 
     @Inject
@@ -54,6 +57,7 @@ public class QueryMetadataParser
         this.isAnalyzeRequest = analyzerConfig.isAnalyzeRequest();
         this.isClientsUseV2Format = analyzerConfig.isClientsUseV2Format();
         this.maxBodySize = analyzerConfig.getMaxBodySize();
+        this.sqlDialect = analyzerConfig.getSqlDialect();
         this.pathFilter = pathFilter;
     }
 
@@ -71,16 +75,26 @@ public class QueryMetadataParser
         ContainerRequest jerseyRequest = (ContainerRequest) requestContext;
         jerseyRequest.bufferEntity();
 
-        TrinoQueryProperties queryProps;
+        QueryProperties queryProps;
         try {
-            queryProps = new TrinoQueryProperties(requestContext, isClientsUseV2Format, maxBodySize);
+            if ("presto".equalsIgnoreCase(sqlDialect)) {
+                queryProps = new PrestoQueryProperties(requestContext, maxBodySize);
+            }
+            else {
+                queryProps = new TrinoQueryProperties(requestContext, isClientsUseV2Format, maxBodySize);
+            }
         }
         catch (Exception ex) {
             log.warn(ex,
                     "Failed to parse query properties for query text: [%s]. Error: %s. Using empty properties.",
                     getQueryTextForLogging(requestContext),
                     ex.getMessage());
-            queryProps = new TrinoQueryProperties();
+            if ("presto".equalsIgnoreCase(sqlDialect)) {
+                queryProps = new PrestoQueryProperties();
+            }
+            else {
+                queryProps = new TrinoQueryProperties();
+            }
         }
 
         requestContext.setProperty(TRINO_QUERY_PROPERTIES, queryProps);

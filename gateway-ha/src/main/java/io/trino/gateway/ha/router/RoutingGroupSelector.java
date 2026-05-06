@@ -25,7 +25,9 @@ import jakarta.servlet.http.HttpServletRequest;
  */
 public interface RoutingGroupSelector
 {
-    String ROUTING_GROUP_HEADER = "X-Trino-Routing-Group";
+    String TRINO_ROUTING_GROUP_HEADER = "X-Trino-Routing-Group";
+    String PRESTO_ROUTING_GROUP_HEADER = "X-Presto-Routing-Group";
+    String ROUTING_GROUP_HEADER = TRINO_ROUTING_GROUP_HEADER;
 
     /**
      * Routing group selector that relies on the X-Trino-Routing-Group
@@ -33,7 +35,16 @@ public interface RoutingGroupSelector
      */
     static RoutingGroupSelector byRoutingGroupHeader()
     {
-        return request -> new RoutingSelectorResponse(request.getHeader(ROUTING_GROUP_HEADER));
+        return request -> new RoutingSelectorResponse(getRoutingGroupHeader(request));
+    }
+
+    static String getRoutingGroupHeader(HttpServletRequest request)
+    {
+        String routingGroup = request.getHeader(TRINO_ROUTING_GROUP_HEADER);
+        if (routingGroup != null && !routingGroup.isEmpty()) {
+            return routingGroup;
+        }
+        return request.getHeader(PRESTO_ROUTING_GROUP_HEADER);
     }
 
     /**

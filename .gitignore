@@ -3,6 +3,10 @@ target/**
 .idea/**
 *.iml
 /**/var/
+var/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
 gateway-ha/**/static/**
 .cache
 trino-gateway-version.txt

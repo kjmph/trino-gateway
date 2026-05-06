@@ -13,6 +13,7 @@
  */
 package io.trino.gateway.proxyserver;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.FluentFuture;
@@ -28,6 +29,8 @@ import io.trino.gateway.ha.config.GatewayCookieConfigurationPropertiesProvider;
 import io.trino.gateway.ha.config.HaGatewayConfiguration;
 import io.trino.gateway.ha.config.ProxyResponseConfiguration;
 import io.trino.gateway.ha.handler.schema.RoutingDestination;
+import io.trino.gateway.ha.learning.GpuShadowQueryRunner;
+import io.trino.gateway.ha.learning.LearningQueryRecorder;
 import io.trino.gateway.ha.router.GatewayCookie;
 import io.trino.gateway.ha.router.OAuth2GatewayCookie;
 import io.trino.gateway.ha.router.QueryHistoryManager;
@@ -45,9 +48,10 @@ import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.ExecutorService;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -66,6 +70,7 @@ import static io.airlift.http.client.Request.Builder.preparePut;
 import static io.airlift.http.client.StaticBodyGenerator.createStaticBodyGenerator;
 import static io.airlift.jaxrs.AsyncResponseHandler.bindAsyncResponse;
 import static io.trino.gateway.ha.handler.HttpUtils.TRINO_REQUEST_USER;
+import static io.trino.gateway.ha.handler.ProxyUtils.PRESTO_SOURCE_HEADER;
 import static io.trino.gateway.ha.handler.ProxyUtils.SOURCE_HEADER;
 import static jakarta.ws.rs.core.MediaType.TEXT_PLAIN_TYPE;
 import static jakarta.ws.rs.core.Response.Status.BAD_GATEWAY;
@@ -89,6 +94,8 @@ public class ProxyRequestHandler
     private final HttpClient httpClient;
     private final RoutingManager routingManager;
     private final QueryHistoryManager queryHistoryManager;
+    private final LearningQueryRecorder learningQueryRecorder;
+    private final GpuShadowQueryRunner gpuShadowQueryRunner;
     private final boolean cookiesEnabled;
     private final boolean forwardedHeadersEnabled;
     private final List<String> statementPaths;
@@ -100,11 +107,15 @@ public class ProxyRequestHandler
             @ForProxy HttpClient httpClient,
             RoutingManager routingManager,
             QueryHistoryManager queryHistoryManager,
+            LearningQueryRecorder learningQueryRecorder,
+            GpuShadowQueryRunner gpuShadowQueryRunner,
             HaGatewayConfiguration haGatewayConfiguration)
     {
         this.httpClient = requireNonNull(httpClient, "httpClient is null");
         this.routingManager = requireNonNull(routingManager, "routingManager is null");
         this.queryHistoryManager = requireNonNull(queryHistoryManager, "queryHistoryManager is null");
+        this.learningQueryRecorder = requireNonNull(learningQueryRecorder, "learningQueryRecorder is null");
+        this.gpuShadowQueryRunner = requireNonNull(gpuShadowQueryRunner, "gpuShadowQueryRunner is null");
         cookiesEnabled = GatewayCookieConfigurationPropertiesProvider.getInstance().isEnabled();
         asyncTimeout = haGatewayConfiguration.getRouting().getAsyncTimeout();
         forwardedHeadersEnabled = haGatewayConfiguration.getRouting().isForwardedHeadersEnabled();
@@ -125,7 +136,7 @@ public class ProxyRequestHandler
             RoutingDestination routingDestination)
     {
         Request.Builder request = prepareDelete();
-        performRequest(routingDestination, servletRequest, asyncResponse, request);
+        performRequest(routingDestination, servletRequest, asyncResponse, request, Optional.empty());
     }
 
     public void getRequest(
@@ -134,7 +145,7 @@ public class ProxyRequestHandler
             RoutingDestination routingDestination)
     {
         Request.Builder request = prepareGet();
-        performRequest(routingDestination, servletRequest, asyncResponse, request);
+        performRequest(routingDestination, servletRequest, asyncResponse, request, Optional.empty());
     }
 
     public void postRequest(
@@ -145,7 +156,7 @@ public class ProxyRequestHandler
     {
         Request.Builder request = preparePost()
                 .setBodyGenerator(createStaticBodyGenerator(statement, UTF_8));
-        performRequest(routingDestination, servletRequest, asyncResponse, request);
+        performRequest(routingDestination, servletRequest, asyncResponse, request, Optional.of(statement));
     }
 
     public void putRequest(
@@ -156,7 +167,7 @@ public class ProxyRequestHandler
     {
         Request.Builder request = preparePut()
                 .setBodyGenerator(createStaticBodyGenerator(statement, UTF_8));
-        performRequest(routingDestination, servletRequest, asyncResponse, request);
+        performRequest(routingDestination, servletRequest, asyncResponse, request, Optional.empty());
     }
 
     public void headRequest(
@@ -165,14 +176,15 @@ public class ProxyRequestHandler
             RoutingDestination routingDestination)
     {
         Request.Builder request = prepareHead();
-        performRequest(routingDestination, servletRequest, asyncResponse, request);
+        performRequest(routingDestination, servletRequest, asyncResponse, request, Optional.empty());
     }
 
     private void performRequest(
             RoutingDestination routingDestination,
             HttpServletRequest servletRequest,
             AsyncResponse asyncResponse,
-            Request.Builder requestBuilder)
+            Request.Builder requestBuilder,
+            Optional<String> queryText)
     {
         URI remoteUri = routingDestination.clusterUri();
         requestBuilder.setUri(remoteUri);
@@ -186,16 +198,32 @@ public class ProxyRequestHandler
                 .setFollowRedirects(false)
                 .build();
 
+        boolean isStatementSubmission = queryText.isPresent() &&
+                statementPaths.stream().anyMatch(request.getUri().getPath()::startsWith) &&
+                request.getMethod().equals(HttpMethod.POST);
+        Optional<String> username = getUsername(servletRequest);
+        OptionalLong learningRecordId = isStatementSubmission
+                ? learningQueryRecorder.recordSubmission(queryText.orElseThrow(), servletRequest, routingDestination)
+                : OptionalLong.empty();
+        long primarySubmitStarted = System.nanoTime();
         FluentFuture<ProxyResponse> future = executeHttp(request);
 
-        if (statementPaths.stream().anyMatch(request.getUri().getPath()::startsWith) && request.getMethod().equals(HttpMethod.POST)) {
-            Optional<String> username = ((TrinoRequestUser) servletRequest.getAttribute(TRINO_REQUEST_USER)).getUser();
-            future = future.transform(response -> recordBackendForQueryId(request, response, username, routingDestination), executor);
+        if (isStatementSubmission) {
+            future = future.transform(response -> recordBackendForQueryId(
+                    request,
+                    response,
+                    username,
+                    routingDestination,
+                    learningRecordId,
+                    elapsedMs(primarySubmitStarted),
+                    queryText.orElseThrow(),
+                    servletRequest), executor);
             if (includeClusterInfoInResponse) {
                 cookieBuilder.add(new NewCookie.Builder("trinoClusterHost").value(remoteUri.getHost()).build());
             }
         }
 
+        future = future.transform(this::recordLearningProgress, executor);
         setupAsyncResponse(
                 asyncResponse,
                 future.transform(response -> buildResponse(response, cookieBuilder.build()), executor)
@@ -271,7 +299,11 @@ public class ProxyRequestHandler
             Request request,
             ProxyResponse response,
             Optional<String> username,
-            RoutingDestination routingDestination)
+            RoutingDestination routingDestination,
+            OptionalLong learningRecordId,
+            long primarySubmitLatencyMs,
+            String queryText,
+            HttpServletRequest servletRequest)
     {
         log.debug("For Request [%s] got Response [%s]", request.getUri(), response.body());
 
@@ -281,23 +313,50 @@ public class ProxyRequestHandler
 
         if (response.statusCode() == OK.getStatusCode()) {
             try {
-                HashMap<String, String> results = OBJECT_MAPPER.readValue(response.body(), HashMap.class);
-                queryDetail.setQueryId(results.get("id"));
-                routingManager.setBackendForQueryId(queryDetail.getQueryId(), queryDetail.getBackendUrl());
-                routingManager.setRoutingGroupForQueryId(queryDetail.getQueryId(), routingDestination.routingGroup());
-                routingManager.setExternalUrlForQueryId(queryDetail.getQueryId(), routingDestination.externalUrl());
-                log.debug("QueryId [%s] mapped with proxy [%s]", queryDetail.getQueryId(), queryDetail.getBackendUrl());
+                Map<String, Object> results = OBJECT_MAPPER.readValue(response.body(), new TypeReference<>() {});
+                queryDetail.setQueryId(stringValue(results.get("id")));
+                if (queryDetail.getQueryId() != null) {
+                    routingManager.setBackendForQueryId(queryDetail.getQueryId(), queryDetail.getBackendUrl());
+                    routingManager.setRoutingGroupForQueryId(queryDetail.getQueryId(), routingDestination.routingGroup());
+                    routingManager.setExternalUrlForQueryId(queryDetail.getQueryId(), routingDestination.externalUrl());
+                    learningQueryRecorder.recordPrimaryOutcome(learningRecordId, queryDetail.getQueryId(), response.statusCode(), primarySubmitLatencyMs, "ACCEPTED", null, response.body());
+                    gpuShadowQueryRunner.maybeSubmitShadowQuery(learningRecordId, queryText, servletRequest, routingDestination, username);
+                    log.debug("QueryId [%s] mapped with proxy [%s]", queryDetail.getQueryId(), queryDetail.getBackendUrl());
+                }
+                else {
+                    learningQueryRecorder.recordPrimaryOutcome(learningRecordId, null, response.statusCode(), primarySubmitLatencyMs, "NO_QUERY_ID", "Backend response did not include a query id", response.body());
+                }
             }
             catch (IOException e) {
                 log.error("Failed to get QueryId from response [%s] , Status code [%s]", response.body(), response.statusCode());
+                learningQueryRecorder.recordPrimaryOutcome(learningRecordId, null, response.statusCode(), primarySubmitLatencyMs, "PARSE_FAILED", e.getMessage(), response.body());
             }
         }
         else {
             log.error("Non OK HTTP Status code with response [%s] , Status code [%s], user: [%s]", response.body(), response.statusCode(), username.orElse(null));
+            learningQueryRecorder.recordPrimaryOutcome(learningRecordId, null, response.statusCode(), primarySubmitLatencyMs, "FAILED", response.body(), response.body());
         }
         queryDetail.setRoutingGroup(routingDestination.routingGroup());
         queryDetail.setExternalUrl(routingDestination.externalUrl());
         queryHistoryManager.submitQueryDetail(queryDetail);
+        return response;
+    }
+
+    private ProxyResponse recordLearningProgress(ProxyResponse response)
+    {
+        if (response.body() == null || response.body().isBlank()) {
+            return response;
+        }
+        try {
+            Map<String, Object> results = OBJECT_MAPPER.readValue(response.body(), new TypeReference<>() {});
+            String queryId = stringValue(results.get("id"));
+            if (queryId != null) {
+                learningQueryRecorder.recordPrimaryProgress(queryId, response.statusCode(), response.body());
+            }
+        }
+        catch (IOException e) {
+            log.debug(e, "Failed to parse query progress response for learning");
+        }
         return response;
     }
 
@@ -307,7 +366,11 @@ public class ProxyRequestHandler
         queryDetail.setBackendUrl(getRemoteTarget(request.getUri()));
         queryDetail.setCaptureTime(System.currentTimeMillis());
         username.ifPresent(queryDetail::setUser);
-        queryDetail.setSource(request.getHeader(SOURCE_HEADER));
+        String source = request.getHeader(SOURCE_HEADER);
+        if (source == null) {
+            source = request.getHeader(PRESTO_SOURCE_HEADER);
+        }
+        queryDetail.setSource(source);
 
         String queryText = new String(((StaticBodyGenerator) request.getBodyGenerator()).getBody(), UTF_8);
         queryDetail.setQueryText(queryText);
@@ -360,5 +423,24 @@ public class ProxyRequestHandler
         if (serverName != null) {
             requestBuilder.addHeader(X_FORWARDED_HOST, serverName);
         }
+    }
+
+    private static Optional<String> getUsername(HttpServletRequest servletRequest)
+    {
+        Object user = servletRequest.getAttribute(TRINO_REQUEST_USER);
+        if (user instanceof TrinoRequestUser trinoRequestUser) {
+            return trinoRequestUser.getUser();
+        }
+        return Optional.empty();
+    }
+
+    private static long elapsedMs(long started)
+    {
+        return (System.nanoTime() - started) / 1_000_000L;
+    }
+
+    private static String stringValue(Object value)
+    {
+        return value == null ? null : value.toString();
     }
 }
